@@ -392,6 +392,218 @@ Essentiële taken moeten door human worden goedgekeurd voordat ze kunnen worden 
 
 Pseudocode: [hitl.py](/examplecode/hitl.py)
 
+**Cruciale scenario's voor de verwerking van "AI-Agent Memory"**
+
+De verzamelde gedetailleerde informatie wordt geïdentificeerd, gecategoriseerd en gecomprimeerd, en vervolgens opgeslagen zoals het geheugen van de agents. Anders worden opslagruimte en tokens verspild en wordt het geheugen van de AI-agent ook vervuild.
+
+Twee cruciale stappen
+
+- Informatie-extractie
+- Geheugencompressie
+
+**Informatie-extractie**
+
+Het doel van informatie-extractie:
+Impliciete gebruikerskenmerken kunnen worden afgeleid uit de onuitgesproken betekenis van de dialoog.
+
+In de stap gebruiken wij LLM om informatie te extraheren en om de resultaten in JSON-formaat uit te voeren.
+Om de geëxtraheerde informatie uit te voeren kunnen de volgende vier methoden gebruikt worden:
+1. List of facts
+2. List of facts with tags
+3. Event Stream and Scenario Summary
+4. Relational Triples
+
+De resultaten van de informatie-extractie zijn afhankelijk van het gebruikte LLM-model. 
+
+Het volgende dialoogfragment dient als voorbeeld:
+
+- User: Ik denk erover om vanavond een drankje te doen, heb u nog aanbevelingen?
+- Assistant: Oké meneer, de koffiebar hiernaast heeft een aanbieding, u kunt het proberen.
+- User: Meent u dat serieus? Ze hebben geen Jupiler, dus ik zal het met cola moeten doen.
+
+Pseudocode van "List of facts": [fact_list.py](/examplecode/fact_list.py)
+
+Door het "gemini-3-flash-preview"-model te gebruiken om deze dialoog te verwerken, verkregen we het volgende resultaat:
+
+![List of facts](/assets/images/fact_list.jpg "List of facts")
+
+Onze verwacht: 
+- Gebruiker wil vanavond een drankje.
+- Gebruiker drinkt dranken met een laag alcoholgehalte of een normaal alcoholgehalte en frisdranken.
+
+Andere LLM-modellen kunnen betere performantie hebben. 
+
+De dialoog bevat twee belangrijke stukken informatie: 
+1. Doelen op korte termijn: Gebruiker wil vanavond een drankje.
+2. Gebruikersvoorkeuren op de lange termijn: Gebruiker drinkt dranken met een laag alcoholgehalte of een normaal alcoholgehalte en frisdranken.
+
+Tijdens de bewerking van LLM kan deze classificatie afgerond worden. We hebben nu de methode "Categorized list of facts" ontgrendeld.
+
+<mark>Moderne RAG-oplossingen maken geen gebruik van eenvoudige vectoropslag. In plaats daarvan slaan ze metadata op in relationele databases en vectoren in vectordatabases.</mark>
+
+Verwachte JSON-datastructuur voor de uitvoer:
+
+```
+{
+"facts": [
+    {
+      "content": "The preferred technology stack is Java.",
+      "category": "preference" // voorkeur
+    },
+    {
+      "content": "Develop an identity verification management system.",
+      "category": "short_term_goal" // doelen op korte termijn
+    }
+  ]
+}
+```
+
+Hieronder volgt een opslagstrategie gebaseerd op JSON-datastructuren:
+- Tijdelijke doelen kunnen tijdelijk worden opgeslagen.
+
+- Persoonlijke voorkeuren op de lange termijn kunnen worden aangepakt met een duurdere maar duurzamere oplossing zoals RAG.
+
+
+De voordelen van de strategie: 
+
+1. Voorkomt: I/O-overhead en een explosie van "vervuilde data".
+
+2. Voorkomt: Vervuiling van "Vector retrieval" (RAG Disaster).
+
+3. Voorkomt chaos in statusbeheer:
+
+- Doelen op de korte termijn zijn in wezen "status van taken" in plaats van "facts".
+
+- "Facts" zijn statisch (bijvoorbeeld: een gebruiker drinkt geen sterke dranken.), terwijl doelen dynamisch zijn (bijvoorbeeld: te doen -> bezig -> voltooid). Databases zijn beter in het beheren van feiten dan in het beheren van deze frequente statusovergangen.
+
+
+
+Doelen op de korte termijn wordt in het geheugen opgeslagen (Bijvoorbeeld: in State of LangGraph). Het kan in het dialoog blijven voortleven, maar het wordt niet in het langetermijngeheugen opgeslagen.
+
+![Categorized list of facts](/assets/images/fact_list_category.jpg "Categorized list of facts")
+
+```
+class AgentState(TypedDict):
+    # Berichtenwachtrij van de dialoog:  Kortetermijndoelen worden als "Message" hierheen gestuurd en opgeslagen.
+    messages: Annotated[list[BaseMessage], add_messages]
+    # Langetermijngeheugen (Facts list) (zoals voorkeuren, technologiestack) worden gesimuleerd voor latere opslag in ChromaDB.
+    long_term_facts: Annotated[list[dict], operator.add]
+```
+
+![Opslagstrategie](/assets/images/fact_list_category_1.jpg "Opslagstrategie")
+
+Gebruik "Hybrid search" om de efficiëntie en resultaten te verbeteren.
+
+```
+results_tech = collection.query(
+        query_texts=["I want to write some code to generate random numbers. Please refer to my development environment."],
+        n_results=2,
+        where={"category": "tech_stack"}
+    )
+```
+
+**Geheugencompressie**
+
+1. Context Window Message Compression
+
+2. Compressie van geheugen binnen een RAG (een "ruisreductie mechanisme" voor langetermijngeheugen)
+
+**Context Window Message Compression**
+
+Naarmate gebruiker en assistent dagelijks met elkaar chatten, groeit de gespreksgeschiedenis （History） enorm. Als alle chatlogs telkens in het context(Context Window) van het LLM-model propt, leidt dat tot drie fatale problemen:
+
+- Overschrijding van de tokenlimiet: De maximale contextlengte van het model wordt direct overschreden, wat fouten veroorzaakt.
+
+- Stijgende kosten: De kosten zullen exponentieel stijgen.
+
+- "Inattention": Zelfs de meest geavanceerde LLM-modellen zullen een "Lost in the Middle"-fenomeen ervaren bij extreem lange teksten, waardoor ze de kernpunten niet kunnen onthouden.
+
+
+Oplossing: Rolling Summary
+
+Over het algemeen worden twee vooraf ingestelde parameters gebruikt:
+
+1. Aantal beveiligingstokens (bijvoorbeeld: 10k Tokens)
+
+2. Aantal tokens dat compressie activeert (bijvoorbeeld: 20k Tokens)
+
+![Rolling Summary](/assets/images/rolling_summary.jpg "Rolling Summary")
+
+De voordelen van deze oplossing zijn:
+
+- Door het continu comprimeren van gegevens uit het verleden wordt de contextlengte verkort.
+
+- Recente chatgegevens worden niet gewist.
+
+Agents zoals Cursor gebruiken deze oplossing.
+
+Voorbeeld:
+
+```
+class SummaryBufferMemory:
+    def __init__(self, llm, max_tokens=120, safe_tokens=60):
+        """
+        :param max_tokens: Het veiligheids waterpeil voor het activeren van de compressie (ingesteld op 120 in de demo,  4000-20000 in daadwerkelijke projecten projecten)
+        :param safe_tokens: Wanneer compressie is ingeschakeld, moet het aantal Tokens in recente dialoog blijven (60 in de demo, doorgaans 1.000-5.000 in projecten).
+        """
+        self.llm = llm
+        self.max_tokens = max_tokens
+        self.safe_tokens = safe_tokens
+        
+        self.current_summary = ""
+        self.messages = []
+        
+        # Initialize tiktoken
+        self.encoder = tiktoken.get_encoding("cl100k_base")
+        # Compress chain
+        self.compress_chain = prompt_template | self.llm
+
+    def get_token_count(self, text: str) -> int:
+        return len(self.encoder.encode(text))
+
+    def add_message(self, message):
+        """Voeg een nieuw bericht toe en controleer of compressie moet worden geactiveerd."""
+        self.messages.append(message)
+        self._check_and_compress()
+
+    def _check_and_compress(self):
+        # 1. Bereken het huidige totale aantal Tokens.
+        summary_tokens = self.get_token_count(self.current_summary) if self.current_summary else 0
+        messages_tokens = sum(self.get_token_count(msg.content) for msg in self.messages)
+        total_tokens = summary_tokens + messages_tokens
+
+        # 2. Als de limieten niet zijn overschreden
+        if total_tokens <= self.max_tokens:
+            return
+
+        messages_to_compress = []
+
+        # 3. De juiste logica: "First in, first out"
+        # Bewaar ten minste één bericht.
+        while total_tokens > self.max_tokens and len(self.messages) > 1:
+            # list.pop(0) 
+            oldest_msg = self.messages.pop(0)
+            messages_to_compress.append(oldest_msg)
+            
+            # Totale updates
+            total_tokens -= self.get_token_count(oldest_msg.content)
+
+        # 4. Voer samenvoegcompressie uit
+        if messages_to_compress:
+            history_text = "\n".join([f"{'User' if isinstance(m, HumanMessage) else 'Assistant'}: {m.content}" for m in messages_to_compress])
+            
+            print(f"  -> {len(messages_to_compress)} old messages is being compressed...")
+            result = self.compress_chain.invoke({
+                "old_summary": self.current_summary if self.current_summary else "（No）",
+                "history_text": history_text
+            })
+            
+            # Update status
+            self.current_summary = result.content
+            print("  -> ✅ Compression complete！")
+```
+
+
 
 
 (...)
