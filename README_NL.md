@@ -506,7 +506,7 @@ results_tech = collection.query(
 
 1. Context Window Message Compression
 
-2. Compressie van geheugen binnen een RAG (een "ruisreductie mechanisme" voor langetermijngeheugen)
+2. Memory compression in RAG (a "noise reduction mechanism" for long-term memory)
 
 **Context Window Message Compression**
 
@@ -603,8 +603,72 @@ class SummaryBufferMemory:
             print("  -> ✅ Compression complete！")
 ```
 
+**Memory compression in RAG (a "noise reduction mechanism" for long-term memory)**
+
+Nadat de geëxtraheerde atomaire feiten (Facts) continu zijn opgeslagen in vectordatabases zoals ChromaDB, hoeft het RAG-systeem zich geen zorgen te maken over tokenoverloop (omdat deze op de harde schijf is opgeslagen). Maar het systeem kampt echter wel met "Retrieval Contamination / RAG Poisoning" en "Semantic Redundancy".
+
+Bijvoorbeeld:
+
+![RAG Memory Compression](/assets/images/rag_compressie.jpg "RAG Memory Compression")
 
 
+Dit leidt onvermijdelijk tot twee problemen:
+
+1. Dubbele content resulteert in verspilde Tokens
+
+2. Belangrijke informatie die wordt overstemd door ruis
+
+Als de strategie van de agent in het bovenstaande voorbeeld bijvoorbeeld is om alleen de eerste 3 resultaten van de retrieval van RAG op te halen, mist deze het bericht "10 juni: Gebruiker vindt de architectuur van FastAPI eenvoudiger dan die van Java Spring.", wat de keuze voor een bepaalde technologiestack ernstig zou kunnen beïnvloeden.
+
+
+Kort samengevat:
+
+- Kernprobleem: Te veel vergelijkbare, irrelevante fragmenten in de database zorgen ervoor dat "Similarity Search" naar dubbele content opleveren, zelfs inclusief oude, tegenstrijdige informatie, wat kan hallucinaties veroorzaken bij LLM.
+
+- Datastructuur: vectoren (embeddings) verspreid in een hoogdimensionale ruimte.
+
+De oplossing:  Asynchrone compressie
+
+Periodiek, of wanneer er meer dan bijvoorbeeld 50 feiten in dezelfde categorie zijn, worden alle sterk op elkaar lijkende vectoren in de database opgehaald en aan LLM toegevoegd voor aggregatie.
+
+Vervolgens:
+
+1. De oude gegevens fysiek of logisch verwijderen
+
+2. De geaggregeerde gegevens in de vectordatabase invoegen
+
+Pseudocode van "Memory compression in RAG": [memory_in_rag_compress.py](/examplecode/memory_in_rag_compress.py)
+
+
+Vergelijking tussen "Context Window Message Compression" en "Memory compression in RAG (a "noise reduction mechanism" for long-term memory)"
+
+<table style="border: 2px solid black; border-collapse: collapse;">
+  <tr>
+    <th style="border: 1px solid black;"><b>Dimension</b></th>
+    <th style="border: 1px solid black;"><b>Context Window Message Compression</b></th>
+    <th style="border: 1px solid black;"><b>Memory compression in RAG</b></th>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black;">Hoofddoelstellingen</td>
+    <td style="border: 1px solid black;">Token Overloop voorkomen, kosten verlagen en efficiëntie verhogen.</td>
+    <td style="border: 1px solid black;">"Retrieval Contamination" voorkomen, de kwaliteit van zoekresultaten verbeteren en de logische consistentie waarborgen</td>    
+  </tr>
+  <tr>
+    <td style="border: 1px solid black;">Verwerking</td>
+    <td style="border: 1px solid black;">De originele dialoog transcripties op de tijdlijn</td>
+    <td style="border: 1px solid black;">Semantisch vergelijkbare onafhankelijke feiten fragmenten in de vectordatabase. </td>    
+  </tr>
+  <tr>
+    <td style="border: 1px solid black;">Methode</td>
+    <td style="border: 1px solid black;">Truncated history + scrolling summary</td>
+    <td style="border: 1px solid black;">Similarity clustering + fact aggregation</td>    
+  </tr>
+  <tr>
+    <td style="border: 1px solid black;">Uitvoering Tijdstip</td>
+    <td style="border: 1px solid black;">Tijdens een lopend gesprek (realtime, synchrone interceptie)</td>
+    <td style="border: 1px solid black;">Tijdens daluren (achtergrond, asynchrone batchverwerking)</td>    
+  </tr>
+</table>
 
 (...)
 
