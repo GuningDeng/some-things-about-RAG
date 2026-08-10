@@ -670,6 +670,102 @@ Vergelijking tussen "Context Window Message Compression" en "Memory compression 
   </tr>
 </table>
 
+**Scenario Summary (Episodic Summary)**
+
+De beperking van "Memory based on facts":
+
+In de praktijk van Agent Engineering heeft "Memory based on facts" slecht bij het afhandelen van complexe en tijdrovende taken. Geheugencompressie kan leiden tot verlies van details. Het gebruik slechts "Memory based on facts" in Agent Engineering ontmoet twee veelvoorkomende pijnpunten: 
+- Vast komen te zitten in een "Troubleshooting loop" (Loops in het oplossen van problemen).
+Aanname: gebruiker zoekt een oplossing voor een complex probleem. Agent stelt "Oplossing A" voor. De gebruiker is ontevreden. Agent stelt "Oplossing B" voor. De gebruiker is nog steeds ontevreden. 
+Tijdens dit proces werd het aantal tokens overschreden. Contextcompressie is automatisch ingeschakeld. Het proces voor het genereren van "Oplossing A" is vereenvoudigd tot "Fact A".
+Wanneer de agent een andere oplossing probeert te genereren, verwijst hij naar "Fact A". Maar het zal nog steeds een vergelijkbare oplossing bieden, omdat "Fact A" te weinig informatie bevat. De agent weet alleen dat "Oplossing A" mislukt is, maar weet niet waarom.   
+Het proces is in een oneindige lus terechtgekomen.
+![Event Stream](/assets/images/event_stream.jpg "Event Stream")
+
+
+- De functionaliteit "Breakpoint resum" werkt extreem slecht. Het ontwikkelen van complexe logica kan soms lastig zijn om in één dag af te ronden. De taak wordt op vrijdag na het werk onderbroken. Of als de gebruiker per ongeluk andere taken heeft uitgevoerd binnen dezelfde Agent-sessie.
+Wanneer ze op maandag terugkeren, herinnert de Agent zich alleen nog "we waren bezig met het schrijven van een identiteitsverificatiesysteem" (het feit).
+De Agent weet niet "op welke specifieke tak we vastliepen vóór vrijdag", waardoor moeten gebruikers veel tijd besteden aan het opnieuw vinden van het breekpunt.
+
+
+Oplossing: Event Stream
+
+Complexe scenario's vragen om complexe tools. "Event Stream and Episodic Summary" is een geheugentechniek die specifiek is ontworpen voor complexe en langdurige taken.
+
+Event Stream is een gedetailleerde reeks van elementaire acties die op het onderliggende systeem worden vastgelegd, met absolute tijdstempels.
+
+De stroom heeft de volgende kenmerken:
+
+1. Kenmerken: Hoge frequentie, objectief en niet gecomprimeerd.
+
+2. Inhoud: Bevat niet alleen wat de gebruiker heeft gedaan, maar ook welke tools de agent heeft aangeroepen en welke foutmeldingen het systeem heeft geretourneerd.
+
+Tijdens de werking van een agent loopt "Event Stream" drie lagen van het systeem door:
+
+- Interactie laag: De gebruiker klikt op de verzendknop en de agent retourneert een "Text Stream".
+
+- Toolslaag: De agent bepaalt de invoerparameters van "Function Calling"
+
+- Omgeving laag: Het succesresultaat dat wordt geretourneerd nadat de tool de uitvoering heeft voltooid, of systeemuitzonderingen zoals time-outs en syntaxfouten.
+
+Het is duidelijk dat een gebeurtenisstroom een ​​gedetailleerde registratie is van de interacties tussen de gebruiker, de agent en het LLM-systeem; het is volledig en onbewerkt en vertegenwoordigt de meest eerlijke en actuele loginformatie.
+
+
+Tekortkoming van "Event Stream": bevat alle details, zelfs als sommige daarvan niet direct noodzakelijk zijn.
+
+Hoewel "Event Stram" gedetailleerd is, is deze lastig te gebruiken als referentie voor taken op de lange termijn, omdat:
+1. De beschrijving te gedetailleerd is, bijna omslachtig en overbodig.
+2. Er werd geen onderscheid gemaakt tussen het belang van de gebeurtenissen, waardoor het moeilijk is om primaire en secundaire gebeurtenissen van elkaar te onderscheiden.
+3. Er geen uitleg wordt gegeven over hoe elke stap tot stand komt.
+
+
+Oplossing: "Scenario Summary" ("Episodic Summary")
+
+"Scenario Summary" kan de volgende fields bevatten
+- Categorie
+- Samenvatting
+- Denkproces
+- Acties
+- Resultaten
+- Tijd (systeemtijd)
+- Belangrijkheidsscore
+
+Aanvullende informatie kan worden toegevoegd, afhankelijk van het gebruikersscenario.
+
+Mogelijke structuur:
+
+```
+[
+  {
+    "kind": "episodic_memory",
+    "key": "key_string"
+    "narrative": "Gedetailleerde informatie: Bevat de oorzaak, het proces (wat is er geprobeerd) en het resultaat (succes/mislukking/in behandeling).",
+    "score": 8,
+    "action": ["Opgesteld actieplan A", "Opgesteld actieplan B"],
+    "metadata": {"topic": "technische onderwerpen"},
+    "timestamp": "ISO time"
+  }
+]
+```
+
+In "Scenario Summary" speelt "Belangrijkheidsscore (score)" een cruciale rol. Dit kan worden vastgesteld aan de hand van "prompt", bijvoorbeeld: 
+
+```
+PROMPT = """
+<StandardForImportanceScore>
+(importance_score)
+- 1-3 points: Casual conversation, simple queries
+- 4-7 points: Ordinary configuration modifications, smooth code writing
+- 8-10 points: Troubleshooting obstacles, major architectural changes, unresolved serious bugs
+</StandardForImportanceScore>
+"""
+```
+
+
+JSON is een praktische datastructuur voor "Scenario Summary".
+
+
+
 (...)
 
 
